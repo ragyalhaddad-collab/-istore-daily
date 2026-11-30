@@ -1,0 +1,47 @@
+name: Build i Store APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['iStore-Android-source.zip', '.github/workflows/build.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Extract Android project
+        run: unzip -o iStore-Android-source.zip -d istore
+      - name: Build and verify APK
+        working-directory: istore
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle assembleRelease --no-daemon
+          mkdir -p ../out
+          cp app/build/outputs/apk/release/app-release.apk ../out/iStore.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs ../out/iStore.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iStore-APK
+          path: out/iStore.apk
+          if-no-files-found: error
+      - name: Publish verified APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="istore-build-${GITHUB_RUN_NUMBER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/iStore.apk --clobber
+          else
+            gh release create "$TAG" out/iStore.apk --target "$GITHUB_SHA" --title "i Store build ${GITHUB_RUN_NUMBER}" --notes "Verified signed Android APK" --latest
+          fi
